@@ -1,4 +1,4 @@
-/* World Streaming 1.1.0 — TMDB catalog, no playback sources or audio claims. */
+/* World Streaming 1.2.0 — TMDB catalog, no playback sources or audio claims. */
 (function(){
 'use strict';
 var id='world-streaming-menu';
@@ -19,7 +19,7 @@ function select(title,items,callback,back){
  Lampa.Select.show({title:title,items:items,onSelect:callback,onBack:back});
 }
 function openMenu(){
- select('Мировые онлайн-кинотеатры v1.1.0',[{title:'🌍 Зарубежные кинотеатры',region:'US'},{title:'🇷🇺 Российские кинотеатры',region:'RU'}],function(group){
+ select('Мировые онлайн-кинотеатры v1.2.0',[{title:'🌍 Зарубежные кинотеатры',region:'US'},{title:'🇷🇺 Российские кинотеатры',region:'RU'}],function(group){
  if(group.region==='US')select(group.title,services,function(s){sections(s);},openMenu);
  else select(group.title,ruServices,function(s){sections(s);},openMenu);
  },function(){Lampa.Controller.toggle('menu');});
@@ -37,8 +37,7 @@ function sections(s){
  var items=[
  {title:'🔥 ТОП-10 фильмов (TMDB)',type:'movie',mode:'ten'},
  {title:'🔥 ТОП-10 сериалов (TMDB)',type:'tv',mode:'ten'},
- {title:'🎬 Новинки '+year+' — фильмы',type:'movie',mode:'year'},
- {title:'📺 Новинки '+year+' — сериалы',type:'tv',mode:'year'},
+ {title:'📅 Новинки по годам',mode:'years'},
  {title:'Фильмы',type:'movie',mode:'popular'},
  {title:'Сериалы',type:'tv',mode:'popular'},
  {title:'Лучшие фильмы',type:'movie',mode:'top'},
@@ -49,10 +48,19 @@ function sections(s){
  {title:'Сериалы по жанрам',type:'tv',mode:'genre'}
  ];
  select(s.title,items,function(c){
- if(c.mode==='genre'){
+ if(c.mode==='years'){years(s);}
+ else if(c.mode==='genre'){
  select(c.title,genres.filter(function(g){return c.type==='movie'||!g.movie;}),function(g){openCatalog(s,c,g);},function(){sections(s);});
  }else openCatalog(s,c);
  },openMenu);
+}
+function years(s){
+ var current=new Date().getFullYear(), items=[];
+ for(var y=current;y>=2000;y--)items.push({title:String(y)+(y===current?' — текущий год':''),year:y});
+ select(s.title+' — Новинки по годам',items,function(item){
+ var y=item.year;
+ select(s.title+' — '+y,[{title:'🎬 Фильмы '+y,type:'movie',mode:'year',year:y},{title:'📺 Сериалы '+y,type:'tv',mode:'year',year:y}],function(c){openCatalog(s,c);},function(){years(s);});
+ },function(){sections(s);});
 }
 function openCatalog(s,c,g){
  if(s.names){getRuIds(s,c.type,function(ids){loadCatalog({title:s.title,ids:ids,region:'RU'},c,g);});}
@@ -61,7 +69,7 @@ function openCatalog(s,c,g){
 function loadCatalog(s,c,g){
  var now=new Date(),year=now.getFullYear(),field=c.type==='movie'?'primary_release_date':'first_air_date';
  var url='discover/'+c.type+'?include_adult=false&watch_region='+(s.region||'US')+'&with_watch_monetization_types=flatrate&with_watch_providers='+s.ids+'&'+field+'.lte='+date(now);
- if(c.mode==='year')url+='&'+field+'.gte='+year+'-01-01';
+ if(c.mode==='year'){var selected=c.year||year;url=url.replace(field+'.lte='+date(now),field+'.lte='+(selected===year?date(now):selected+'-12-31'));url+='&'+field+'.gte='+selected+'-01-01';}
  if(c.mode==='recent'){var past=new Date(now.getTime()-90*86400000);url+='&'+field+'.gte='+date(past);}
  if(c.mode==='top')url+='&vote_count.gte=100&sort_by=vote_average.desc';
  else if(c.mode==='recent')url+='&sort_by='+field+'.desc';
