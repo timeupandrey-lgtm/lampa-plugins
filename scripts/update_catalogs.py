@@ -1,14 +1,21 @@
-import csv, io, json, os, pathlib, datetime, urllib.request, urllib.parse
+import csv, io, json, os, pathlib, datetime, urllib.request, urllib.parse, time
 ROOT=pathlib.Path("data")
 ROOT.mkdir(exist_ok=True)
 def save(name,data):
     p=ROOT/name
     p.write_text(json.dumps(data,ensure_ascii=False,separators=(",",":")),encoding="utf-8")
 def fetch(url,headers=None):
-    req=urllib.request.Request(url,headers=headers or {"User-Agent":"LampaCatalog/1.3"})
-    with urllib.request.urlopen(req,timeout=45) as r: return r.read()
+    for attempt in range(3):
+        try:
+            req=urllib.request.Request(url,headers=headers or {"User-Agent":"Mozilla/5.0","Accept-Encoding":"identity"})
+            with urllib.request.urlopen(req,timeout=90) as r:
+                return r.read()
+        except Exception:
+            if attempt==2: raise
+            time.sleep(3*(attempt+1))
 def netflix():
     raw=fetch("https://www.netflix.com/tudum/top10/data/all-weeks-global.tsv").decode("utf-8-sig")
+    if not raw.strip(): raise RuntimeError("Empty chart")
     rows=list(csv.DictReader(io.StringIO(raw),delimiter="\t"))
     week=max(r["week"] for r in rows)
     charts={}
