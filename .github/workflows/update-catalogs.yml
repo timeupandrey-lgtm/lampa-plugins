@@ -1,0 +1,31 @@
+name: Update streaming catalogs
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '30 18 * * 2'
+permissions:
+  contents: write
+concurrency:
+  group: streaming-catalogs
+  cancel-in-progress: false
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Fetch and validate sources
+        env:
+          POISKKINO_API_KEY: ${{ secrets.POISKKINO_API_KEY }}
+        run: python scripts/update_catalogs.py
+      - name: Save public Netflix chart
+        if: ${{ !cancelled() }}
+        run: |
+          if [ -f data/netflix.json ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add data/netflix.json
+            git diff --cached --quiet || (git commit -m "Refresh official Netflix charts" && git push)
+          fi
