@@ -1,24 +1,27 @@
-/* Holiday Lampa 1.0.0 — TMDB catalog only, no playback sources. */
+/* Holiday Lampa 1.0.1 — TMDB catalog only, no playback sources. */
 (function () {
     'use strict';
     var menuId = 'holiday-lampa-menu';
     var now = new Date();
     var year = now.getFullYear();
     var date = year + '-' + ('0' + (now.getMonth()+1)).slice(-2) + '-' + ('0' + now.getDate()).slice(-2);
-    var base = 'discover/movie?include_adult=false&with_keywords=207317%7C65&without_genres=27%2C53%2C80&primary_release_date.lte=' + date;
+    var base = 'discover/movie?include_adult=false&with_keywords=207317|65&without_genres=27,53,80&primary_release_date.lte=' + date;
     var categories = [
-        {title:'Новогодние новинки', query:'&primary_release_date.gte='+(year-2)+'-01-01&sort_by=primary_release_date.desc'},
-        {title:'Рождественские романтические комедии', query:'&with_genres=35%2C10749&sort_by=popularity.desc'},
-        {title:'Уютное зимнее кино', query:'&with_genres=35%7C10749%7C10751&sort_by=vote_average.desc&vote_count.gte=30'},
+        {title:'Новогодние новинки', query:'&primary_release_date.gte='+(year-2)+'-01-01&sort_by=popularity.desc'},
+        {title:'Рождественские романтические комедии', query:'&with_genres=35,10749&sort_by=popularity.desc'},
+        {title:'Уютное зимнее кино', query:'&with_genres=35|10749|10751&sort_by=vote_average.desc&vote_count.gte=30'},
         {title:'Российское праздничное кино', query:'&with_original_language=ru&sort_by=popularity.desc'},
         {title:'Зарубежная классика', query:'&with_original_language=en&primary_release_date.lte=2010-12-31&vote_count.gte=100&sort_by=vote_average.desc'},
-        {title:'Малоизвестные праздничные фильмы', query:'&with_genres=35%7C10749&vote_count.gte=15&vote_count.lte=200&vote_average.gte=6&sort_by=vote_average.desc'}
+        {title:'Малоизвестные праздничные фильмы', query:'&with_genres=35|10749&vote_count.gte=15&vote_count.lte=200&vote_average.gte=6&sort_by=vote_average.desc'}
     ];
     function openMenu() {
         Lampa.Select.show({title:'Новогоднее кино', items:categories.map(function(c){return {title:c.title, query:c.query};}), onSelect:function(c){
             var url=base;
             if(c.query.indexOf('primary_release_date.lte=')!==-1) url=url.replace('&primary_release_date.lte='+date,'');
-            Lampa.Activity.push({url:url+c.query,title:c.title,component:'list',source:'tmdb',page:1});
+            var parts=(url+c.query).split('?');
+            var filter={};
+            parts[1].split('&').forEach(function(p){var i=p.indexOf('=');if(i>0)filter[p.slice(0,i)]=p.slice(i+1);});
+            Lampa.Activity.push({url:parts[0],title:c.title,component:'category_full',source:'tmdb',page:1,filter:filter});
         },onBack:function(){Lampa.Controller.toggle('menu');}});
     }
     function init() {
