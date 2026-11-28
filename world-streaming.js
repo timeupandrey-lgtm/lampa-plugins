@@ -1,4 +1,4 @@
-/* World Streaming 1.2.0 — TMDB catalog, no playback sources or audio claims. */
+/* World Streaming 1.3.0 — TMDB catalog, no playback sources or audio claims. */
 (function(){
 'use strict';
 var id='world-streaming-menu';
@@ -14,12 +14,45 @@ var services=[
 {title:'Peacock',ids:'386|387'}
 ];
 var ruServices=[{title:'Кинопоиск',names:['kinopoisk','кинопоиск']},{title:'Иви',names:['ivi','иви']},{title:'Okko',names:['okko','окко']},{title:'START',names:['start','старт']},{title:'PREMIER',names:['premier','премьер']},{title:'KION',names:['kion','кион']},{title:'Wink',names:['wink','more.tv']},{title:'Смотрим',names:['smotrim','смотрим']}];
+ruServices.unshift({title:'🌐 Все российские кинотеатры',names:ruServices.reduce(function(a,s){return a.concat(s.names);},[])});
+var chartSource='world_streaming_chart';
+function initChartSource(){
+ if(Lampa.Api.sources[chartSource])return;
+ Lampa.Api.sources[chartSource]={
+ clear:function(){},
+ list:function(p,done,fail){
+ if(p.page>1){done({results:[],page:p.page,total_pages:1});return;}
+ var req=new Lampa.Reguest();
+ req.silent('https://timeupandrey-lgtm.github.io/lampa-plugins/data/netflix.json?week='+Math.floor(Date.now()/86400000),function(data){
+ var rows=(data.charts||{})[p.url]||[],out=[],i=0;
+ function next(){
+ if(i>=rows.length){if(out.length)done({results:out,page:1,total_pages:1,total_results:out.length});else fail();return;}
+ var row=rows[i++];
+ var type=p.url.indexOf('TV')===0?'tv':'movie';
+ Lampa.Api.sources.tmdb.get('search/'+type+'?query='+encodeURIComponent(row.title),{},function(res){
+ var norm=function(x){return String(x||'').trim().toLowerCase();};
+ var matches=(res.results||[]).filter(function(m){return norm(m.original_title||m.original_name)===norm(row.title)||norm(m.title||m.name)===norm(row.title);});
+ if(matches.length===1){var m=matches[0];m.source='tmdb';m.media_type=type;var label=row.rank+'. '+(m.title||m.name||row.title);if(type==='tv')m.name=label;else m.title=label;out.push(m);}
+ next();
+ },next);
+ }
+ next();
+ },fail);
+ }
+ };
+}
+function netflixCharts(s){
+ var items=[{title:'Фильмы — англоязычные',key:'Films (English)'},{title:'Фильмы — неанглоязычные',key:'Films (Non-English)'},{title:'Сериалы — англоязычные',key:'TV (English)'},{title:'Сериалы — неанглоязычные',key:'TV (Non-English)'}];
+ select('Netflix — официальный недельный ТОП-10',items,function(c){
+ Lampa.Activity.push({url:c.key,title:'Netflix — '+c.title+' (официальный ТОП-10)',component:'category_full',source:chartSource,page:1});
+ },function(){sections(s);});
+}
 var genres=[{title:'Все жанры',id:''},{title:'Комедии',id:'35'},{title:'Романтика (фильмы)',id:'10749',movie:true},{title:'Драмы',id:'18'},{title:'Документальные',id:'99'},{title:'Анимация',id:'16'},{title:'Ужасы (фильмы)',id:'27',movie:true},{title:'Фантастика (фильмы)',id:'878',movie:true}];
 function select(title,items,callback,back){
  Lampa.Select.show({title:title,items:items,onSelect:callback,onBack:back});
 }
 function openMenu(){
- select('Мировые онлайн-кинотеатры v1.2.0',[{title:'🌍 Зарубежные кинотеатры',region:'US'},{title:'🇷🇺 Российские кинотеатры',region:'RU'}],function(group){
+ select('Мировые онлайн-кинотеатры v1.3.0',[{title:'🌍 Зарубежные кинотеатры',region:'US'},{title:'🇷🇺 Российские кинотеатры',region:'RU'}],function(group){
  if(group.region==='US')select(group.title,services,function(s){sections(s);},openMenu);
  else select(group.title,ruServices,function(s){sections(s);},openMenu);
  },function(){Lampa.Controller.toggle('menu');});
@@ -35,8 +68,6 @@ function date(d){return d.getFullYear()+'-'+('0'+(d.getMonth()+1)).slice(-2)+'-'
 function sections(s){
  var year=new Date().getFullYear();
  var items=[
- {title:'🔥 ТОП-10 фильмов (TMDB)',type:'movie',mode:'ten'},
- {title:'🔥 ТОП-10 сериалов (TMDB)',type:'tv',mode:'ten'},
  {title:'📅 Новинки по годам',mode:'years'},
  {title:'Фильмы',type:'movie',mode:'popular'},
  {title:'Сериалы',type:'tv',mode:'popular'},
@@ -47,8 +78,10 @@ function sections(s){
  {title:'Фильмы по жанрам',type:'movie',mode:'genre'},
  {title:'Сериалы по жанрам',type:'tv',mode:'genre'}
  ];
+ if(s.title==='Netflix')items.unshift({title:'🔥 Официальный ТОП-10 Netflix',mode:'netflix'});
  select(s.title,items,function(c){
- if(c.mode==='years'){years(s);}
+ if(c.mode==='netflix'){netflixCharts(s);}
+ else if(c.mode==='years'){years(s);}
  else if(c.mode==='genre'){
  select(c.title,genres.filter(function(g){return c.type==='movie'||!g.movie;}),function(g){openCatalog(s,c,g);},function(){sections(s);});
  }else openCatalog(s,c);
@@ -75,20 +108,11 @@ function loadCatalog(s,c,g){
  else if(c.mode==='recent')url+='&sort_by='+field+'.desc';
  else url+='&sort_by=popularity.desc';
  if(g&&g.id)url+='&with_genres='+g.id;
- if(c.mode==='ten'){
- Lampa.Api.list({url:url,source:'tmdb',page:1},function(data){
- var cards=(data.results||[]).slice(0,10);
- if(!cards.length){Lampa.Noty.show('Нет данных для ТОП-10');return;}
- select(s.title+' — ТОП-10 по TMDB',cards.map(function(card,i){return {title:(i+1)+'. '+(card.title||card.name),card:card};}),function(item){
- Lampa.Activity.push({url:'',component:'full',id:item.card.id,method:c.type,source:'tmdb',card:item.card});
- },function(){sections(s);});
- },function(){Lampa.Noty.show('Не удалось загрузить ТОП-10');});
- return;
- }
  Lampa.Activity.push({url:url,title:s.title+' — '+(g?g.title:c.title),component:'category_full',source:'tmdb',page:1});
 }
 function init(){
  if(typeof Lampa==='undefined'||typeof $==='undefined'||$('#'+id).length)return;
+ initChartSource();
  var menu=$('.menu .menu__list').eq(0);if(!menu.length)return;
  var item=$('<li id="'+id+'" class="menu__item selector"><div class="menu__ico"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="2" y="4" width="20" height="14" rx="2"/><path d="M8 22h8M12 18v4M10 8l5 3-5 3z"/></svg></div><div class="menu__text">Мировые онлайн-кинотеатры</div></li>');
  item.on('hover:enter',openMenu);menu.append(item);
