@@ -1,4 +1,4 @@
-/* World Streaming 1.0.0 — TMDB catalog, no playback sources or audio claims. */
+/* World Streaming 1.1.0 — TMDB catalog, no playback sources or audio claims. */
 (function(){
 'use strict';
 var id='world-streaming-menu';
@@ -13,17 +13,30 @@ var services=[
 {title:'Hulu',ids:'15'},
 {title:'Peacock',ids:'386|387'}
 ];
+var ruServices=[{title:'Кинопоиск',names:['kinopoisk','кинопоиск']},{title:'Иви',names:['ivi','иви']},{title:'Okko',names:['okko','окко']},{title:'START',names:['start','старт']},{title:'PREMIER',names:['premier','премьер']},{title:'KION',names:['kion','кион']},{title:'Wink',names:['wink','more.tv']},{title:'Смотрим',names:['smotrim','смотрим']}];
 var genres=[{title:'Все жанры',id:''},{title:'Комедии',id:'35'},{title:'Романтика (фильмы)',id:'10749',movie:true},{title:'Драмы',id:'18'},{title:'Документальные',id:'99'},{title:'Анимация',id:'16'},{title:'Ужасы (фильмы)',id:'27',movie:true},{title:'Фантастика (фильмы)',id:'878',movie:true}];
 function select(title,items,callback,back){
  Lampa.Select.show({title:title,items:items,onSelect:callback,onBack:back});
 }
 function openMenu(){
- select('Мировые онлайн-кинотеатры v1.0.0',services,function(s){sections(s);},function(){Lampa.Controller.toggle('menu');});
+ select('Мировые онлайн-кинотеатры v1.1.0',[{title:'🌍 Зарубежные кинотеатры',region:'US'},{title:'🇷🇺 Российские кинотеатры',region:'RU'}],function(group){
+ if(group.region==='US')select(group.title,services,function(s){sections(s);},openMenu);
+ else select(group.title,ruServices,function(s){sections(s);},openMenu);
+ },function(){Lampa.Controller.toggle('menu');});
+}
+function getRuIds(s,type,done){
+ var api=Lampa.Api.sources.tmdb;
+ api.get('watch/providers/'+type+'?watch_region=RU',{},function(data){
+ var ids=(data.results||[]).filter(function(p){var n=(p.provider_name||'').toLowerCase();return s.names.some(function(x){return n===x||n.indexOf(x+' ')===0;});}).map(function(p){return p.provider_id;});
+ if(ids.length)done(ids.join('|'));else Lampa.Noty.show('TMDB не содержит каталог '+s.title+' для этого типа контента');
+ },function(){Lampa.Noty.show('Не удалось загрузить список российских платформ');});
 }
 function date(d){return d.getFullYear()+'-'+('0'+(d.getMonth()+1)).slice(-2)+'-'+('0'+d.getDate()).slice(-2);}
 function sections(s){
  var year=new Date().getFullYear();
  var items=[
+ {title:'🔥 ТОП-10 фильмов (TMDB)',type:'movie',mode:'ten'},
+ {title:'🔥 ТОП-10 сериалов (TMDB)',type:'tv',mode:'ten'},
  {title:'🎬 Новинки '+year+' — фильмы',type:'movie',mode:'year'},
  {title:'📺 Новинки '+year+' — сериалы',type:'tv',mode:'year'},
  {title:'Фильмы',type:'movie',mode:'popular'},
@@ -42,14 +55,28 @@ function sections(s){
  },openMenu);
 }
 function openCatalog(s,c,g){
+ if(s.names){getRuIds(s,c.type,function(ids){loadCatalog({title:s.title,ids:ids,region:'RU'},c,g);});}
+ else loadCatalog(s,c,g);
+}
+function loadCatalog(s,c,g){
  var now=new Date(),year=now.getFullYear(),field=c.type==='movie'?'primary_release_date':'first_air_date';
- var url='discover/'+c.type+'?include_adult=false&watch_region=US&with_watch_monetization_types=flatrate&with_watch_providers='+s.ids+'&'+field+'.lte='+date(now);
+ var url='discover/'+c.type+'?include_adult=false&watch_region='+(s.region||'US')+'&with_watch_monetization_types=flatrate&with_watch_providers='+s.ids+'&'+field+'.lte='+date(now);
  if(c.mode==='year')url+='&'+field+'.gte='+year+'-01-01';
  if(c.mode==='recent'){var past=new Date(now.getTime()-90*86400000);url+='&'+field+'.gte='+date(past);}
  if(c.mode==='top')url+='&vote_count.gte=100&sort_by=vote_average.desc';
  else if(c.mode==='recent')url+='&sort_by='+field+'.desc';
  else url+='&sort_by=popularity.desc';
  if(g&&g.id)url+='&with_genres='+g.id;
+ if(c.mode==='ten'){
+ Lampa.Api.list({url:url,source:'tmdb',page:1},function(data){
+ var cards=(data.results||[]).slice(0,10);
+ if(!cards.length){Lampa.Noty.show('Нет данных для ТОП-10');return;}
+ select(s.title+' — ТОП-10 по TMDB',cards.map(function(card,i){return {title:(i+1)+'. '+(card.title||card.name),card:card};}),function(item){
+ Lampa.Activity.push({url:'',component:'full',id:item.card.id,method:c.type,source:'tmdb',card:item.card});
+ },function(){sections(s);});
+ },function(){Lampa.Noty.show('Не удалось загрузить ТОП-10');});
+ return;
+ }
  Lampa.Activity.push({url:url,title:s.title+' — '+(g?g.title:c.title),component:'category_full',source:'tmdb',page:1});
 }
 function init(){
