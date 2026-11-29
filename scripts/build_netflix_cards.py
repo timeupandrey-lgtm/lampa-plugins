@@ -43,6 +43,7 @@ def resolve(category,row,week):
     if len(matches)!=1: return {**row,"status":"unresolved"}
     ident=next(iter(matches))
     card=api(f"{kind}/{ident}",language="ru-RU",append_to_response="external_ids")
+    card={k:v for k,v in card.items() if k in ("id","title","name","original_title","original_name","poster_path","backdrop_path","release_date","first_air_date","overview","vote_average","vote_count","genre_ids","original_language","adult","external_ids","imdb_id")}
     card.update(source="tmdb",media_type=kind,world_streaming_rank=row["rank"],world_streaming_season=row.get("season",""))
     return {**row,"status":"resolved","card":card}
 def main():
@@ -54,6 +55,8 @@ def main():
             results=list(pool.map(lambda r:resolve(category,r,chart["week"]),rows))
         out["charts"][category]=results
         print(category, sum(r["status"]=="resolved" for r in results),"/",len(results))
+        for row in results:
+            if row["status"]!="resolved": print("Unresolved:", category, row["rank"], row["title"])
     if len(out["charts"])!=4: raise RuntimeError("Expected four charts")
     (root/"netflix-cards.staging.json").write_text(json.dumps(out,ensure_ascii=False),encoding="utf-8")
 if __name__=="__main__": main()
