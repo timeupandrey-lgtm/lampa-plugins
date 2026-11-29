@@ -20,6 +20,25 @@ jobs:
         env:
           POISKKINO_API_KEY: ${{ secrets.POISKKINO_API_KEY }}
         run: python scripts/update_catalogs.py
+      - name: Build Netflix card cache
+        if: ${{ !cancelled() }}
+        env:
+          TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
+        run: |
+          python scripts/build_netflix_cards.py
+          python - <<'PY'
+          import json, pathlib
+          root=pathlib.Path("data")
+          staged=json.loads((root/"netflix-cards.staging.json").read_text())
+          target=root/"netflix-cards.json"
+          count=lambda d: sum(r.get("status")=="resolved" for rows in d["charts"].values() for r in rows)
+          if target.exists() and count(staged)<count(json.loads(target.read_text())):
+              print("Keeping previous better cache")
+          elif count(staged)>=39:
+              target.write_text(json.dumps(staged,ensure_ascii=False),encoding="utf-8")
+          else:
+              raise SystemExit("Cache below minimum coverage")
+          PY
       - name: Save public Netflix chart
         if: ${{ !cancelled() }}
         run: |
@@ -27,5 +46,6 @@ jobs:
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             git add data/netflix.json
+            if [ -f data/netflix-cards.json ]; then git add data/netflix-cards.json; fi
             git diff --cached --quiet || (git commit -m "Refresh official Netflix charts" && git push)
           fi
