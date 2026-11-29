@@ -1,4 +1,4 @@
-/* World Streaming 1.3.2 — TMDB catalog, no playback sources or audio claims. */
+/* World Streaming 1.3.3 — TMDB catalog, no playback sources or audio claims. */
 (function(){
 'use strict';
 var id='world-streaming-menu';
@@ -23,6 +23,9 @@ function initChartSource(){
  list:function(p,done,fail){
  if(p.page>1){done({results:[],page:p.page,total_pages:1});return;}
  var req=new Lampa.Reguest();
+ var cacheReq=new Lampa.Reguest();
+ var day=Math.floor(Date.now()/86400000);
+ function live(){
  req.silent('https://timeupandrey-lgtm.github.io/lampa-plugins/data/netflix.json?week='+Math.floor(Date.now()/86400000),function(data){
  var rows=(data.charts||{})[p.url]||[],out=[],i=0,active=0,finished=0;
  var type=p.url.indexOf('TV')===0?'tv':'movie',api=Lampa.Api.sources.tmdb;
@@ -51,6 +54,15 @@ function initChartSource(){
  if(rows.length)pump();else fail();
  },fail);
  }
+ cacheReq.silent('https://timeupandrey-lgtm.github.io/lampa-plugins/data/netflix-cards.json?day='+day,function(data){
+ var rows=(data.charts||{})[p.url]||[];
+ var age=Date.now()-Date.parse(data.week);
+ if(rows.length!==10||!isFinite(age)||age>15*86400000){live();return;}
+ var cards=rows.filter(function(r){return r.status==='resolved'&&r.card&&r.card.id;}).map(function(r){return r.card;});
+ if(cards.length!==10){live();return;}
+ done({results:cards,page:1,total_pages:1,total_results:cards.length});
+ },live);
+ }
  };
 }
 function netflixCharts(s){
@@ -64,7 +76,7 @@ function select(title,items,callback,back){
  Lampa.Select.show({title:title,items:items,onSelect:callback,onBack:back});
 }
 function openMenu(){
- select('Мировые онлайн-кинотеатры v1.3.2',[{title:'🌍 Зарубежные кинотеатры',region:'US'},{title:'🇷🇺 Российские кинотеатры',region:'RU'}],function(group){
+ select('Мировые онлайн-кинотеатры v1.3.3',[{title:'🌍 Зарубежные кинотеатры',region:'US'},{title:'🇷🇺 Российские кинотеатры',region:'RU'}],function(group){
  if(group.region==='US')select(group.title,services,function(s){sections(s);},openMenu);
  else select(group.title,ruServices,function(s){sections(s);},openMenu);
  },function(){Lampa.Controller.toggle('menu');});
