@@ -18,3 +18,11 @@ jobs:
           POISKKINO_API_KEY: ${{ secrets.POISKKINO_API_KEY }}
           TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
         run: python scripts/build_kinopoisk_preview.py
+
+      - name: Save preview for review
+        uses: actions/upload-artifact@v4
+        with:
+          name: kinopoisk-preview
+          path: data/kinopoisk-preview.json
+          if-no-files-found: error
+          retention-days: 7
