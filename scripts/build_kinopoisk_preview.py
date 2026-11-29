@@ -25,6 +25,47 @@ def match(card):
             if x.get("imdbId")==imdb: return x
     # Name/year alone is a candidate, not a verified cross-ID match.
     return None
+def pk(path,**params): return fetch("https://api.poiskkino.dev/v1.5/",path,params,{"X-API-KEY":os.environ["POISKKINO_API_KEY"]})
+def names(x,fields): return {norm(x.get(f)) for f in fields if x.get(f)}
+def kind_of(x):
+    if x.get("type")=="FILM": return "movie"
+    if x.get("type") in ("TV_SERIES","MINI_SERIES","TV_SHOW"): return "tv"
+    return None
+def tm_kind(c): return c.get("media_type") or ("tv" if c.get("first_air_date") else "movie")
+def compatible(x,c,kind):
+    if kind_of(x)!=kind: return False
+    y=str(c.get("release_date") or c.get("first_air_date") or "")[:4]
+    return y==str(x.get("year")) and bool(names(x,("nameRu","nameEn","nameOriginal")) & names(c,("title","original_title","name","original_name")))
+@lru_cache(maxsize=300)
+def bridge(kid):
+    try:
+        x=pk("movie/"+str(kid))
+        return x.get("externalId") or {} if x.get("id")==kid else {}
+    except RuntimeError: return {}
+def collection_match(x):
+    imdb=x.get("imdbId")
+    kind=kind_of(x)
+    if imdb:
+        result=tm("find/"+imdb,external_source="imdb_id",language="ru-RU")
+        candidates=[(k,c) for k in ("movie","tv") for c in result.get(k+"_results",[])]
+        if len(candidates)==1: return (*candidates[0],"imdb")
+    if not kind: return None
+    b=bridge(x["kinopoiskId"])
+    if b.get("tmdb"):
+        c=tm(kind+"/"+str(b["tmdb"]),language="ru-RU",append_to_response="external_ids")
+        ci=(c.get("external_ids") or {}).get("imdb_id")
+        if compatible(x,c,kind) and not (imdb and ci and imdb!=ci): return kind,c,"poiskkino"
+    candidates={}
+    if not x.get("year"): return None
+    for q in dict.fromkeys(x.get(f) for f in ("nameOriginal","nameRu","nameEn") if x.get(f)):
+        d=tm("search/"+kind,query=q,language="ru-RU",include_adult="false",**{("year" if kind=="movie" else "first_air_date_year"):x["year"]})
+        for c in d.get("results",[]):
+            if compatible(x,c,kind): candidates[c["id"]]=c
+    if len(candidates)==1:
+        c=next(iter(candidates.values()))
+        # Retain as a review candidate, never treat title/year alone as verified.
+        return kind,c,"title_candidate"
+    return None
 def build():
     chart=json.loads((root/"netflix-cards.json").read_text())
     out={"week":chart["week"],"ratings":{},"collections":{}}
@@ -47,14 +88,13 @@ def build():
             if not x.get("kinopoiskId"): continue
             x=detail(x["kinopoiskId"])
             imdb=x.get("imdbId")
-            if not imdb: continue
-            result=tm("find/"+imdb,external_source="imdb_id",language="ru-RU")
-            candidates=[(kind,c) for kind in ("movie","tv") for c in result.get(kind+"_results",[])]
-            if len(candidates)!=1: continue
-            kind,c=candidates[0]
-            c.update(source="tmdb",media_type=kind,world_streaming_rank=rank,world_streaming_ratings=ratings(x))
+            hit=collection_match(x)
+            if not hit: continue
+            kind,c,method=hit
+            c["match_method"]=method
+            c.update(source="tmdb",media_type=kind,world_streaming_rank=rank,world_streaming_ratings=ratings(x) if method!="title_candidate" else {})
             cards.append(c)
         out["collections"][name]={"results":cards,"sample_size":len(rows)}
-        print(name,"matched",len(cards),"/",len(rows))
+        print(name,"matched",len(cards),"/",len(rows),"verified",sum(c["match_method"]!="title_candidate" for c in cards),"title candidates",sum(c["match_method"]=="title_candidate" for c in cards))
     (root/"kinopoisk-preview.json").write_text(json.dumps(out,ensure_ascii=False),encoding="utf-8")
 if __name__=="__main__": build()
