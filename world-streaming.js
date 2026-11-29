@@ -1,4 +1,4 @@
-/* World Streaming 1.3.0 — TMDB catalog, no playback sources or audio claims. */
+/* World Streaming 1.3.1 — TMDB catalog, no playback sources or audio claims. */
 (function(){
 'use strict';
 var id='world-streaming-menu';
@@ -29,12 +29,39 @@ function initChartSource(){
  if(i>=rows.length){if(out.length)done({results:out,page:1,total_pages:1,total_results:out.length});else fail();return;}
  var row=rows[i++];
  var type=p.url.indexOf('TV')===0?'tv':'movie';
- Lampa.Api.sources.tmdb.get('search/'+type+'?query='+encodeURIComponent(row.title),{},function(res){
- var norm=function(x){return String(x||'').trim().toLowerCase();};
- var matches=(res.results||[]).filter(function(m){return norm(m.original_title||m.original_name)===norm(row.title)||norm(m.title||m.name)===norm(row.title);});
- if(matches.length===1){var m=matches[0];m.source='tmdb';m.media_type=type;var label=row.rank+'. '+(m.title||m.name||row.title);if(type==='tv')m.name=label;else m.title=label;out.push(m);}
- next();
+ var api=Lampa.Api.sources.tmdb;
+ function norm(x){return String(x||'').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g,'').replace(/[^\p{L}\p{N}]/gu,'');}
+ function emit(m){
+ m.source='tmdb';m.media_type=type;
+ var label=row.rank+'. '+(m.title||m.name||row.title);
+ if(type==='tv')m.name=label;else m.title=label;
+ out.push(m);next();
+ }
+ function exact(res){return (res.results||[]).filter(function(m){return [m.original_title,m.original_name,m.title,m.name].some(function(n){return norm(n)===norm(row.title);});});}
+ function localize(m){api.get(type+'/'+m.id,{},function(local){emit(Object.assign({},m,local));},function(){emit(m);});}
+ function english(){
+ api.get('search/'+type+'?query='+encodeURIComponent(row.title),{langs:'en-US'},function(res){
+ var matches=exact(res);
+ if(matches.length===1){localize(matches[0]);return;}
+ if(!matches.length){next();return;}
+ // Verify ambiguous titles against current Netflix availability, without guessing.
+ var found=[],j=0;
+ function verify(){
+ if(j>=matches.length){if(found.length===1)localize(found[0]);else next();return;}
+ var m=matches[j++];
+ api.get(type+'/'+m.id+'/watch/providers',{},function(data){
+ var regions=data.results||{};
+ if(Object.keys(regions).some(function(k){return (regions[k].flatrate||[]).some(function(p){return p.provider_id===8;});}))found.push(m);
+ verify();
+ },verify);
+ }
+ verify();
  },next);
+ }
+ api.get('search/'+type+'?query='+encodeURIComponent(row.title),{},function(res){
+ var matches=exact(res);
+ if(matches.length===1)emit(matches[0]);else english();
+ },english);
  }
  next();
  },fail);
@@ -52,7 +79,7 @@ function select(title,items,callback,back){
  Lampa.Select.show({title:title,items:items,onSelect:callback,onBack:back});
 }
 function openMenu(){
- select('Мировые онлайн-кинотеатры v1.3.0',[{title:'🌍 Зарубежные кинотеатры',region:'US'},{title:'🇷🇺 Российские кинотеатры',region:'RU'}],function(group){
+ select('Мировые онлайн-кинотеатры v1.3.1',[{title:'🌍 Зарубежные кинотеатры',region:'US'},{title:'🇷🇺 Российские кинотеатры',region:'RU'}],function(group){
  if(group.region==='US')select(group.title,services,function(s){sections(s);},openMenu);
  else select(group.title,ruServices,function(s){sections(s);},openMenu);
  },function(){Lampa.Controller.toggle('menu');});
