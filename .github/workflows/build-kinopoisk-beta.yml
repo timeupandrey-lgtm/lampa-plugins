@@ -1,0 +1,60 @@
+name: Build Kinopoisk beta catalog
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Publish verified metadata to Pages only if permitted by source terms'
+        type: boolean
+        default: false
+permissions:
+  contents: write
+jobs:
+  beta:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Build candidate data
+        env:
+          KINOPOISK_API_KEY: ${{ secrets.KINOPOISK_API_KEY }}
+          POISKKINO_API_KEY: ${{ secrets.POISKKINO_API_KEY }}
+          TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
+        run: python scripts/build_kinopoisk_preview.py
+      - name: Filter verified cards
+        run: |
+          python - <<'PY'
+          import json, pathlib
+          root = pathlib.Path("data")
+          d = json.loads((root / "kinopoisk-preview.json").read_text())
+          for name, entry in d["collections"].items():
+              seen = set()
+              verified = []
+              for c in entry["results"]:
+                  key = (c.get("media_type"), c.get("id"))
+                  if c.get("match_method") not in ("imdb", "poiskkino") or not key[1] or key in seen:
+                      continue
+                  seen.add(key)
+                  verified.append(c)
+                  if c.get("world_streaming_ratings"):
+                      d["ratings"][f"{key[0]}:{key[1]}"] = c["world_streaming_ratings"]
+              entry["results"] = verified
+              entry["complete"] = False
+              print(name, len(verified))
+          assert len(d["collections"]["movies250"]["results"]) >= 15
+          assert len(d["collections"]["tv250"]["results"]) >= 15
+          (root / "kinopoisk-beta.json").write_text(json.dumps(d, ensure_ascii=False), encoding="utf-8")
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kinopoisk-beta
+          path: data/kinopoisk-beta.json
+      - name: Publish approved metadata
+        if: ${{ inputs.publish }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/kinopoisk-beta.json
+          git diff --cached --quiet || (git commit -m "Update verified beta catalog" && git push)
