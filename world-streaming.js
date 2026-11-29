@@ -1,4 +1,4 @@
-/* World Streaming 1.3.4 — TMDB catalog, no playback sources or audio claims. */
+/* World Streaming 1.4.0 — TMDB catalog, no playback sources or audio claims. */
 (function(){
 'use strict';
 var id='world-streaming-menu';
@@ -86,6 +86,57 @@ function initChartSource(){
  }
  };
 }
+var kpSource='world_streaming_kp';
+var kpPreview=null;
+function loadKpPreview(done,fail){
+ if(kpPreview){done(kpPreview);return;}
+ var req=new Lampa.Reguest();
+ req.silent('https://timeupandrey-lgtm.github.io/lampa-plugins/data/kinopoisk-catalogs.json?day='+Math.floor(Date.now()/86400000),function(data){
+ if(!data||!data.collections){fail();return;}
+ kpPreview=data;done(data);
+ },fail);
+}
+function initKpSource(){
+ Lampa.Api.sources[kpSource]={clear:function(){},list:function(p,done,fail){
+ loadKpPreview(function(data){
+ var entry=data.collections[p.url];
+ if(!entry||!Array.isArray(entry.results)){fail();return;}
+ var all=entry.results.filter(function(c){return c.id&&c.source==='tmdb'&&c.match_method!=='title_candidate';});
+ var page=Number(p.page)||1;
+ done({results:all.slice((page-1)*20,page*20),page:page,total_pages:Math.max(1,Math.ceil(all.length/20)),total_results:all.length});
+ },fail);
+ }};
+}
+function kpMenu(){
+ var items=[{title:'Популярное по версии Кинопоиска',key:'popular'},{title:'ТОП-250 фильмов — Кинопоиск',key:'movies250'},{title:'ТОП-250 сериалов — Кинопоиск',key:'tv250'},{title:'Российские новинки',key:'russian_new'}];
+ select('Подборки Кинопоиска',items,function(c){
+ loadKpPreview(function(data){
+ var entry=data.collections[c.key];
+ if(!entry||!entry.results||!entry.results.length){Lampa.Noty.show('Подборка пока не готова');return;}
+ Lampa.Activity.push({url:c.key,title:c.title+(entry.complete===true?'':' — доступная часть'),component:'category_full',source:kpSource,page:1});
+ },function(){Lampa.Noty.show('Подборки Кинопоиска пока не опубликованы');});
+ },openMenu);
+}
+function initKpRatings(){
+ Lampa.Listener.follow('full',function(e){
+ if(e.type!=='complite'||!e.data||!e.data.movie)return;
+ var m=e.data.movie;
+ if(m.source&&m.source!=='tmdb')return;
+ var kind=m.media_type||(m.name||m.original_name?'tv':'movie');
+ if(!m.id)return;
+ var activity=e.object&&e.object.activity;
+ if(!activity||typeof activity.render!=='function')return;
+ loadKpPreview(function(data){
+ var score=(data.ratings||{})[kind+':'+m.id];
+ if(!score)return;
+ var render=activity.render();
+ ['kp','imdb'].forEach(function(k){
+ var value=Number(score[k]);
+ if(value>0&&value<=10)$(render).find('.rate--'+k).removeClass('hide').find('> div').eq(0).text(value.toFixed(1));
+ });
+ },function(){});
+ });
+}
 function netflixCharts(s){
  var items=[{title:'Фильмы — англоязычные',key:'Films (English)'},{title:'Фильмы — неанглоязычные',key:'Films (Non-English)'},{title:'Сериалы — англоязычные',key:'TV (English)'},{title:'Сериалы — неанглоязычные',key:'TV (Non-English)'}];
  select('Netflix — официальный недельный ТОП-10',items,function(c){
@@ -97,7 +148,8 @@ function select(title,items,callback,back){
  Lampa.Select.show({title:title,items:items,onSelect:callback,onBack:back});
 }
 function openMenu(){
- select('Мировые онлайн-кинотеатры v1.3.4',[{title:'🌍 Зарубежные кинотеатры',region:'US'},{title:'🇷🇺 Российские кинотеатры',region:'RU'}],function(group){
+ select('Мировые онлайн-кинотеатры v1.4.0',[{title:'🌍 Зарубежные кинотеатры',region:'US'},{title:'🇷🇺 Российские кинотеатры',region:'RU'},{title:'⭐ Подборки Кинопоиска (бета)',region:'KP'}],function(group){
+ if(group.region==='KP'){kpMenu();return;}
  if(group.region==='US')select(group.title,services,function(s){sections(s);},openMenu);
  else select(group.title,ruServices,function(s){sections(s);},openMenu);
  },function(){Lampa.Controller.toggle('menu');});
@@ -159,6 +211,8 @@ function init(){
  if(typeof Lampa==='undefined'||typeof $==='undefined'||$('#'+id).length)return;
  initChartSource();
  initChartComponent();
+ initKpSource();
+ initKpRatings();
  var menu=$('.menu .menu__list').eq(0);if(!menu.length)return;
  var item=$('<li id="'+id+'" class="menu__item selector"><div class="menu__ico"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="2" y="4" width="20" height="14" rx="2"/><path d="M8 22h8M12 18v4M10 8l5 3-5 3z"/></svg></div><div class="menu__text">Мировые онлайн-кинотеатры</div></li>');
  item.on('hover:enter',openMenu);menu.append(item);
