@@ -1,4 +1,4 @@
-/* World Streaming 1.3.3 — TMDB catalog, no playback sources or audio claims. */
+/* World Streaming 1.3.4 — TMDB catalog, no playback sources or audio claims. */
 (function(){
 'use strict';
 var id='world-streaming-menu';
@@ -16,6 +16,27 @@ var services=[
 var ruServices=[{title:'Кинопоиск',names:['kinopoisk','кинопоиск']},{title:'Иви',names:['ivi','иви']},{title:'Okko',names:['okko','окко']},{title:'START',names:['start','старт']},{title:'PREMIER',names:['premier','премьер']},{title:'KION',names:['kion','кион']},{title:'Wink',names:['wink','more.tv']},{title:'Смотрим',names:['smotrim','смотрим']}];
 ruServices.unshift({title:'🌐 Все российские кинотеатры',names:ruServices.reduce(function(a,s){return a.concat(s.names);},[])});
 var chartSource='world_streaming_chart';
+var chartComponent='world_streaming_ranked_grid';
+function initChartComponent(){
+ if(!Lampa.Component||!Lampa.Component.get||!Lampa.Component.add)return;
+ var Base=Lampa.Component.get('category_full');
+ if(!Base)return;
+ Lampa.Component.add(chartComponent,function(object){
+ var comp=new Base(object);
+ comp.use({onAppend:function(item,data){
+ if(!data.world_streaming_rank)return;
+ var root=$(item.render(true));
+ var view=root.find('.card__view').first();
+ if(!view.length)view=root;
+ view.css('position','relative');
+ var season=String(data.world_streaming_season||'').match(/:\s*(?:Season|Part)\s*(\d+)$/i);
+ var label=$('<div>').css({position:'absolute',left:'0.35em',top:'0.35em',zIndex:5,background:'rgba(0,0,0,.85)',color:'#fff',padding:'.25em .5em',borderRadius:'.25em',fontWeight:'bold',pointerEvents:'none'}).text('#'+data.world_streaming_rank+(season?' · Сезон '+season[1]:''));
+ view.append(label);
+ }});
+ return comp;
+ });
+}
+
 function initChartSource(){
  if(Lampa.Api.sources[chartSource])return;
  Lampa.Api.sources[chartSource]={
@@ -29,7 +50,7 @@ function initChartSource(){
  req.silent('https://timeupandrey-lgtm.github.io/lampa-plugins/data/netflix.json?week='+Math.floor(Date.now()/86400000),function(data){
  var rows=(data.charts||{})[p.url]||[],out=[],i=0,active=0,finished=0;
  var type=p.url.indexOf('TV')===0?'tv':'movie',api=Lampa.Api.sources.tmdb;
- var key='world_streaming_132_'+p.url;
+ var key='world_streaming_134_'+p.url;
  var cached=Lampa.Storage.get(key,{});
  if(cached.week===data.week && cached.results && cached.results.length===rows.length){done({results:cached.results,page:1,total_pages:1});return;}
  function norm(x){return String(x||'').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g,'').replace(/[^\p{L}\p{N}]/gu,'');}
@@ -43,7 +64,7 @@ function initChartSource(){
  }
  function resolve(row,pos){
  var ended=false;
- function finish(m){if(ended)return;ended=true;if(m&&m.id){m.source='tmdb';m.media_type=type;m.world_streaming_rank=row.rank;out[pos]=m;}active--;finished++;pump();}
+ function finish(m){if(ended)return;ended=true;if(m&&m.id){m.source='tmdb';m.media_type=type;m.world_streaming_rank=row.rank;m.world_streaming_season=row.season||'';out[pos]=m;}active--;finished++;pump();}
  function details(m){api.get(type+'/'+m.id,{},function(local){finish(Object.assign({},m,local));},function(){finish(m);});}
  var fixed=type==='movie'&&data.week==='2026-11-22'?{"drseussthegrinch":"tt2709692","obsession":"tt37287335"}:{};
  var imdb=fixed[norm(row.title)];
@@ -58,7 +79,7 @@ function initChartSource(){
  var rows=(data.charts||{})[p.url]||[];
  var age=Date.now()-Date.parse(data.week);
  if(rows.length!==10||!isFinite(age)||age>15*86400000){live();return;}
- var cards=rows.filter(function(r){return r.status==='resolved'&&r.card&&r.card.id;}).map(function(r){return r.card;});
+ var cards=rows.filter(function(r){return r.status==='resolved'&&r.card&&r.card.id;}).map(function(r){return Object.assign({},r.card,{world_streaming_rank:r.rank,world_streaming_season:r.season||''});});
  if(cards.length!==10){live();return;}
  done({results:cards,page:1,total_pages:1,total_results:cards.length});
  },live);
@@ -68,7 +89,7 @@ function initChartSource(){
 function netflixCharts(s){
  var items=[{title:'Фильмы — англоязычные',key:'Films (English)'},{title:'Фильмы — неанглоязычные',key:'Films (Non-English)'},{title:'Сериалы — англоязычные',key:'TV (English)'},{title:'Сериалы — неанглоязычные',key:'TV (Non-English)'}];
  select('Netflix — официальный недельный ТОП-10',items,function(c){
- Lampa.Activity.push({url:c.key,title:'Netflix — '+c.title+' (официальный ТОП-10)',component:'category_full',source:chartSource,page:1});
+ Lampa.Activity.push({url:c.key,title:'Netflix — '+c.title+' (официальный ТОП-10)',component:(Lampa.Component&&Lampa.Component.get&&Lampa.Component.get(chartComponent)?chartComponent:'category_full'),source:chartSource,page:1});
  },function(){sections(s);});
 }
 var genres=[{title:'Все жанры',id:''},{title:'Комедии',id:'35'},{title:'Романтика (фильмы)',id:'10749',movie:true},{title:'Драмы',id:'18'},{title:'Документальные',id:'99'},{title:'Анимация',id:'16'},{title:'Ужасы (фильмы)',id:'27',movie:true},{title:'Фантастика (фильмы)',id:'878',movie:true}];
@@ -76,7 +97,7 @@ function select(title,items,callback,back){
  Lampa.Select.show({title:title,items:items,onSelect:callback,onBack:back});
 }
 function openMenu(){
- select('Мировые онлайн-кинотеатры v1.3.3',[{title:'🌍 Зарубежные кинотеатры',region:'US'},{title:'🇷🇺 Российские кинотеатры',region:'RU'}],function(group){
+ select('Мировые онлайн-кинотеатры v1.3.4',[{title:'🌍 Зарубежные кинотеатры',region:'US'},{title:'🇷🇺 Российские кинотеатры',region:'RU'}],function(group){
  if(group.region==='US')select(group.title,services,function(s){sections(s);},openMenu);
  else select(group.title,ruServices,function(s){sections(s);},openMenu);
  },function(){Lampa.Controller.toggle('menu');});
@@ -137,6 +158,7 @@ function loadCatalog(s,c,g){
 function init(){
  if(typeof Lampa==='undefined'||typeof $==='undefined'||$('#'+id).length)return;
  initChartSource();
+ initChartComponent();
  var menu=$('.menu .menu__list').eq(0);if(!menu.length)return;
  var item=$('<li id="'+id+'" class="menu__item selector"><div class="menu__ico"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="2" y="4" width="20" height="14" rx="2"/><path d="M8 22h8M12 18v4M10 8l5 3-5 3z"/></svg></div><div class="menu__text">Мировые онлайн-кинотеатры</div></li>');
  item.on('hover:enter',openMenu);menu.append(item);
